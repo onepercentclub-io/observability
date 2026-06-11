@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // FiberAPMConfig holds configuration for the Fiber APM middleware.
@@ -72,9 +73,11 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 		// 4. Extract incoming traceparent header for cross-service tracing
 		ctx := otel.GetTextMapPropagator().Extract(sentryCtx, propagation.HeaderCarrier(r.Header))
 
-		// 5. Create OTel root span
+		// 5. Create OTel root span (SpanKindServer → Sentry op: http.server)
 		tracer := otel.Tracer("app")
-		otelCtx, span := tracer.Start(ctx, c.Method()+" "+c.Path())
+		otelCtx, span := tracer.Start(ctx, c.Method()+" "+c.Path(),
+			trace.WithSpanKind(trace.SpanKindServer),
+		)
 		defer span.End()
 
 		// 6. Set user context on Fiber

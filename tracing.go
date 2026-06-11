@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // filteringExporter wraps an OTel SpanExporter and drops spans tagged with
@@ -48,6 +49,30 @@ func shouldDropSpan(s sdktrace.ReadOnlySpan) bool {
 func WithSpan(ctx context.Context, name string, data map[string]string, fn func(ctx context.Context) error) error {
 	tracer := otel.Tracer("app")
 	childCtx, span := tracer.Start(ctx, name)
+	defer span.End()
+
+	attrs := make([]attribute.KeyValue, 0, len(data))
+	for k, v := range data {
+		attrs = append(attrs, attribute.String(k, v))
+	}
+	if len(attrs) > 0 {
+		span.SetAttributes(attrs...)
+	}
+
+	err := fn(childCtx)
+	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
+	}
+	return err
+}
+
+// WithHTTPSpan creates an OTel child span with SpanKindClient for outgoing HTTP calls.
+// Sentry maps this to op: http.client.
+func WithHTTPSpan(ctx context.Context, name string, data map[string]string, fn func(ctx context.Context) error) error {
+	tracer := otel.Tracer("app")
+	childCtx, span := tracer.Start(ctx, name,
+		trace.WithSpanKind(trace.SpanKindClient),
+	)
 	defer span.End()
 
 	attrs := make([]attribute.KeyValue, 0, len(data))

@@ -7,6 +7,7 @@ import (
 	"github.com/hibiken/asynq"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // NewAsynqMiddleware returns an asynq middleware that sets up Sentry scope
@@ -32,9 +33,11 @@ func NewAsynqMiddleware() asynq.MiddlewareFunc {
 			// 2. Set Sentry hub on context
 			sentryCtx := sentry.SetHubOnContext(ctx, hub)
 
-			// 3. Create OTel root span
+			// 3. Create OTel root span (SpanKindConsumer → Sentry op: queue.process)
 			tracer := otel.Tracer("app")
-			otelCtx, span := tracer.Start(sentryCtx, "Task "+t.Type())
+			otelCtx, span := tracer.Start(sentryCtx, "Task "+t.Type(),
+				trace.WithSpanKind(trace.SpanKindConsumer),
+			)
 			defer span.End()
 
 			// 4. Process the task
