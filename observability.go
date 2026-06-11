@@ -38,8 +38,8 @@ type Config struct {
 	TaskSampleRate    float64 // Asynq task traces (default: 0.05)
 
 	// Sentry error filtering — applied in BeforeSend.
-	ErrorKeysToSkip      []string // error keys to drop (e.g. "Not Found", "Invalid Params")
-	StackFramePathFilter string   // keep only stacktrace frames whose AbsPath contains this substring
+	ErrorKeysToSkip       []string // error keys to drop (e.g. "Not Found", "Invalid Params")
+	StackFramePathFilters []string // keep only stacktrace frames whose AbsPath contains any of these substrings
 }
 
 // InitResult holds the result of observability initialization.
@@ -174,11 +174,14 @@ func buildBeforeSend(cfg Config) func(*sentry.Event, *sentry.EventHint) *sentry.
 				}
 			}
 
-			if cfg.StackFramePathFilter != "" && exception.Stacktrace != nil {
+			if len(cfg.StackFramePathFilters) > 0 && exception.Stacktrace != nil {
 				filtered := make([]sentry.Frame, 0)
 				for _, frame := range exception.Stacktrace.Frames {
-					if strings.Contains(frame.AbsPath, cfg.StackFramePathFilter) {
-						filtered = append(filtered, frame)
+					for _, filter := range cfg.StackFramePathFilters {
+						if strings.Contains(frame.AbsPath, filter) {
+							filtered = append(filtered, frame)
+							break
+						}
 					}
 				}
 				if len(filtered) > 0 {

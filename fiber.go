@@ -21,6 +21,11 @@ type FiberAPMConfig struct {
 	Repanic         bool          // re-panic after Sentry capture (default: false)
 	WaitForDelivery bool          // block until Sentry event sent (default: false)
 	Timeout         time.Duration // Sentry flush timeout (default: 2s)
+
+	// UserIDExtractor extracts the authenticated user ID from the Fiber context.
+	// Called after the handler completes, before setting the Sentry user.
+	// If nil, falls back to c.Locals("user").(string) / .(fmt.Stringer).
+	UserIDExtractor func(c *fiber.Ctx) string
 }
 
 func defaultFiberConfig(configs ...FiberAPMConfig) FiberAPMConfig {
@@ -107,7 +112,11 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 		}
 
 		// 10. Set user from auth middleware if available
-		if userID, ok := c.Locals("user").(string); ok && userID != "" {
+		if cfg.UserIDExtractor != nil {
+			if uid := cfg.UserIDExtractor(c); uid != "" {
+				hub.Scope().SetUser(sentry.User{ID: uid})
+			}
+		} else if userID, ok := c.Locals("user").(string); ok && userID != "" {
 			hub.Scope().SetUser(sentry.User{ID: userID})
 		} else if userID, ok := c.Locals("user").(fmt.Stringer); ok {
 			hub.Scope().SetUser(sentry.User{ID: userID.String()})
