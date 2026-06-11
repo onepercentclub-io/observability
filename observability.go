@@ -2,12 +2,11 @@ package observability
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/TheZeroSlave/zapsentry"
 	"github.com/getsentry/sentry-go"
+	sentryotlp "github.com/getsentry/sentry-go/otel/otlp"
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -17,9 +16,14 @@ import (
 
 // Config holds the configuration for observability initialization.
 type Config struct {
-	Service     string // required — becomes OTel resource.service.name
-	Environment string // "local", "dev", "staging", "prod"
-	SentryDSN   string // OTLP trace export + zapsentry core creation
+	Service     string  // required — becomes OTel resource.service.name
+	Environment string  // "local", "dev", "staging", "prod"
+	SentryDSN   string  // OTLP trace export + zapsentry core creation
+
+	// Sampling rates per span source (0.0 to 1.0).
+	// Only applies to root spans — child spans inherit the parent's decision.
+	RequestSampleRate float64 // HTTP request traces (default: 0.25)
+	TaskSampleRate    float64 // Asynq task traces (default: 0.05)
 }
 
 // InitResult holds the result of observability initialization.
@@ -37,8 +41,16 @@ func Init(ctx context.Context, cfg Config) (*InitResult, error) {
 		}, nil
 	}
 
-	// 1. Create OTLP HTTP exporter to Sentry
-	exporter, err := newSentryOTLPExporter(ctx, cfg.SentryDSN)
+	// Apply defaults for sampling rates
+	if cfg.RequestSampleRate == 0 {
+		cfg.RequestSampleRate = 0.25
+	}
+	if cfg.TaskSampleRate == 0 {
+		cfg.TaskSampleRate = 0.05
+	}
+
+	// 1. Create OTLP exporter to Sentry
+	exporter, err := sentryotlp.NewTraceExporter(ctx, cfg.SentryDSN)
 	if err != nil {
 		return nil, err
 	}
@@ -46,9 +58,13 @@ func Init(ctx context.Context, cfg Config) (*InitResult, error) {
 	// 2. Wrap with filteringExporter — drops http.route_not_found spans
 	filtered := &filteringExporter{inner: exporter}
 
-	// 3. Create TracerProvider
+	// 3. Create TracerProvider with per-source sampler
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(filtered),
+		sdktrace.WithSampler(&routeSampler{
+			requestRate: cfg.RequestSampleRate,
+			taskRate:    cfg.TaskSampleRate,
+		}),
 		sdktrace.WithResource(resource.NewWithAttributes(
 			semconv.SchemaURL,
 			semconv.ServiceName(cfg.Service),
@@ -96,23 +112,3 @@ func Init(ctx context.Context, cfg Config) (*InitResult, error) {
 	}, nil
 }
 
-// newSentryOTLPExporter creates an OTLP HTTP trace exporter configured for Sentry's OTLP endpoint.
-// DSN format: https://<public_key>@<host>/<project_id>
-func newSentryOTLPExporter(ctx context.Context, dsn string) (sdktrace.SpanExporter, error) {
-	parsed, err := url.Parse(dsn)
-	if err != nil {
-		return nil, err
-	}
-
-	publicKey := parsed.User.Username()
-	host := parsed.Host
-	projectID := parsed.Path // e.g. "/123456"
-
-	return otlptracehttp.New(ctx,
-		otlptracehttp.WithEndpoint(host),
-		otlptracehttp.WithURLPath("/api"+projectID+"/otlp/v1/traces"),
-		otlptracehttp.WithHeaders(map[string]string{
-			"Authorization": "Bearer " + publicKey,
-		}),
-	)
-}
