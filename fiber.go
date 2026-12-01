@@ -1,9 +1,7 @@
 package observability
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -59,8 +57,9 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 			hub = hub.Clone()
 		}
 
+		// The body is never attached: it can carry PINs, passwords or payment
+		// details. Headers and query are scrubbed in BeforeSend (scrubRequest).
 		hub.Scope().SetRequest(r)
-		hub.Scope().SetRequestBody(c.Body())
 		hub.Scope().SetTags(map[string]string{
 			"type":   "request",
 			"path":   c.Path(),
@@ -130,6 +129,7 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 }
 
 // convertFiberRequest builds an *http.Request from a Fiber context.
+// The body is left out on purpose so Sentry's scope cannot buffer it.
 func convertFiberRequest(c *fiber.Ctx) *http.Request {
 	r := &http.Request{
 		Method: c.Method(),
@@ -147,10 +147,6 @@ func convertFiberRequest(c *fiber.Ctx) *http.Request {
 	c.Request().Header.VisitAll(func(key, value []byte) {
 		r.Header.Set(string(key), string(value))
 	})
-
-	if body := c.Body(); len(body) > 0 {
-		r.Body = io.NopCloser(bytes.NewReader(body))
-	}
 
 	return r
 }

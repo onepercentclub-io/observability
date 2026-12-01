@@ -67,21 +67,7 @@ func Init(ctx context.Context, cfg Config) (*InitResult, error) {
 	}
 
 	// 1. Initialize global Sentry hub
-	if err := sentry.Init(sentry.ClientOptions{
-		Dsn:              cfg.SentryDSN,
-		ServerName:       cfg.Service,
-		Environment:      cfg.Environment,
-		EnableTracing:    true,
-		AttachStacktrace: true,
-		TracesSampleRate: 0, // OTel routeSampler handles sampling, not Sentry
-		MaxErrorDepth:    5,
-		MaxBreadcrumbs:   -1,
-		MaxSpans:         30,
-		Integrations: func(integrations []sentry.Integration) []sentry.Integration {
-			return append(integrations, sentryotel.NewOtelIntegration())
-		},
-		BeforeSend: buildBeforeSend(cfg),
-	}); err != nil {
+	if err := sentry.Init(sentryClientOptions(cfg)); err != nil {
 		return nil, err
 	}
 
@@ -144,9 +130,32 @@ func Init(ctx context.Context, cfg Config) (*InitResult, error) {
 	}, nil
 }
 
+// sentryClientOptions builds the Sentry client options used by Init.
+func sentryClientOptions(cfg Config) sentry.ClientOptions {
+	return sentry.ClientOptions{
+		Dsn:              cfg.SentryDSN,
+		ServerName:       cfg.Service,
+		Environment:      cfg.Environment,
+		EnableTracing:    true,
+		AttachStacktrace: true,
+		TracesSampleRate: 0, // OTel routeSampler handles sampling, not Sentry
+		MaxErrorDepth:    5,
+		MaxBreadcrumbs:   -1,
+		MaxSpans:         30,
+		Integrations: func(integrations []sentry.Integration) []sentry.Integration {
+			return append(integrations, sentryotel.NewOtelIntegration())
+		},
+		BeforeSend: buildBeforeSend(cfg),
+		BeforeSendTransaction: func(event *sentry.Event, _ *sentry.EventHint) *sentry.Event {
+			return scrubRequest(event)
+		},
+	}
+}
+
 // buildBeforeSend constructs the Sentry BeforeSend callback from config.
-// It drops expected application errors, rewrites exception types for cleaner
-// grouping, and filters stacktrace frames to service-relevant code.
+// It scrubs request data (see scrubRequest), drops expected application
+// errors, rewrites exception types for cleaner grouping, and filters
+// stacktrace frames to service-relevant code.
 func buildBeforeSend(cfg Config) func(*sentry.Event, *sentry.EventHint) *sentry.Event {
 	skipKeys := make(map[string]bool, len(cfg.ErrorKeysToSkip))
 	for _, k := range cfg.ErrorKeysToSkip {
@@ -154,6 +163,9 @@ func buildBeforeSend(cfg Config) func(*sentry.Event, *sentry.EventHint) *sentry.
 	}
 
 	return func(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
+		// Never send request bodies, query strings, cookies or secret headers
+		event = scrubRequest(event)
+
 		// Drop expected application errors from Sentry Issues
 		if hint.OriginalException != nil {
 			if ek, ok := hint.OriginalException.(ErrorKeyed); ok {
