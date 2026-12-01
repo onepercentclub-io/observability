@@ -140,6 +140,7 @@ func TestScrubRequest(t *testing.T) {
 			"Host":             "api.example.com",
 			"Traceparent":      "00-abc-def-01",
 			"User-Agent":       "test-agent",
+			"X-App-Version":    "1.2.3",
 			"X-Request-Id":     "req-123",
 			"X-Service-Secret": "svc-secret",
 			"X-Internal-Token": "int-secret",
@@ -161,7 +162,7 @@ func TestScrubRequest(t *testing.T) {
 	}
 	want := map[string]bool{
 		"Content-Type": true, "content-length": true, "Accept": true, "Host": true,
-		"Traceparent": true, "User-Agent": true, "X-Request-Id": true,
+		"Traceparent": true, "User-Agent": true, "X-App-Version": true, "X-Request-Id": true,
 	}
 	if len(got.Headers) != len(want) {
 		t.Errorf("headers = %v, want only %v", got.Headers, want)

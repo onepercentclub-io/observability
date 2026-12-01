@@ -17,6 +17,7 @@ var safeRequestHeaders = map[string]struct{}{
 	"host":           {},
 	"traceparent":    {},
 	"user-agent":     {},
+	"x-app-version":  {},
 	"x-request-id":   {},
 }
 
@@ -33,9 +34,7 @@ func scrubRequest(event *sentry.Event) *sentry.Event {
 	req.QueryString = ""
 	req.Cookies = ""
 	req.Env = nil
-	if i := strings.IndexAny(req.URL, "?#"); i >= 0 {
-		req.URL = req.URL[:i]
-	}
+	req.URL = stripQuery(req.URL)
 
 	headers := make(map[string]string, len(safeRequestHeaders))
 	for k, v := range req.Headers {
@@ -45,4 +44,12 @@ func scrubRequest(event *sentry.Event) *sentry.Event {
 	}
 	req.Headers = headers
 	return event
+}
+
+// stripQuery returns rawURL without its query string and fragment.
+func stripQuery(rawURL string) string {
+	if i := strings.IndexAny(rawURL, "?#"); i >= 0 {
+		return rawURL[:i]
+	}
+	return rawURL
 }

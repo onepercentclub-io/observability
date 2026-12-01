@@ -2,6 +2,8 @@ package observability
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -51,11 +53,7 @@ func WithSpan(ctx context.Context, name string, data map[string]string, fn func(
 	childCtx, span := tracer.Start(ctx, name)
 	defer span.End()
 
-	attrs := make([]attribute.KeyValue, 0, len(data))
-	for k, v := range data {
-		attrs = append(attrs, attribute.String(k, v))
-	}
-	if len(attrs) > 0 {
+	if attrs := spanAttributes(data); len(attrs) > 0 {
 		span.SetAttributes(attrs...)
 	}
 
@@ -75,11 +73,7 @@ func WithHTTPSpan(ctx context.Context, name string, data map[string]string, fn f
 	)
 	defer span.End()
 
-	attrs := make([]attribute.KeyValue, 0, len(data))
-	for k, v := range data {
-		attrs = append(attrs, attribute.String(k, v))
-	}
-	if len(attrs) > 0 {
+	if attrs := spanAttributes(data); len(attrs) > 0 {
 		span.SetAttributes(attrs...)
 	}
 
@@ -88,6 +82,26 @@ func WithHTTPSpan(ctx context.Context, name string, data map[string]string, fn f
 		span.SetStatus(codes.Error, err.Error())
 	}
 	return err
+}
+
+// spanAttributes converts span data to attributes. The "url" value, and any
+// value that is an absolute URL (e.g. the tx_name consumer shims set), loses
+// its query string and fragment, which can carry tokens or other secrets.
+func spanAttributes(data map[string]string) []attribute.KeyValue {
+	attrs := make([]attribute.KeyValue, 0, len(data))
+	for k, v := range data {
+		if strings.EqualFold(k, "url") || isAbsoluteURL(v) {
+			v = stripQuery(v)
+		}
+		attrs = append(attrs, attribute.String(k, v))
+	}
+	return attrs
+}
+
+// isAbsoluteURL reports whether s parses as a URL with a scheme and host.
+func isAbsoluteURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
 // PropagateTraceHeaders injects W3C traceparent and tracestate headers into
