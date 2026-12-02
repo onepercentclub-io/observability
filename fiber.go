@@ -1,9 +1,7 @@
 package observability
 
 import (
-	"bytes"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -14,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // FiberAPMConfig holds configuration for the Fiber APM middleware.
@@ -21,6 +20,11 @@ type FiberAPMConfig struct {
 	Repanic         bool          // re-panic after Sentry capture (default: false)
 	WaitForDelivery bool          // block until Sentry event sent (default: false)
 	Timeout         time.Duration // Sentry flush timeout (default: 2s)
+
+	// UserIDExtractor extracts the authenticated user ID from the Fiber context.
+	// Called after the handler completes, before setting the Sentry user.
+	// If nil, falls back to c.Locals("user").(string) / .(fmt.Stringer).
+	UserIDExtractor func(c *fiber.Ctx) string
 }
 
 func defaultFiberConfig(configs ...FiberAPMConfig) FiberAPMConfig {
@@ -53,8 +57,9 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 			hub = hub.Clone()
 		}
 
+		// The body is never attached: it can carry PINs, passwords or payment
+		// details. Headers and query are scrubbed in BeforeSend (scrubRequest).
 		hub.Scope().SetRequest(r)
-		hub.Scope().SetRequestBody(c.Body())
 		hub.Scope().SetTags(map[string]string{
 			"type":   "request",
 			"path":   c.Path(),
@@ -67,9 +72,11 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 		// 4. Extract incoming traceparent header for cross-service tracing
 		ctx := otel.GetTextMapPropagator().Extract(sentryCtx, propagation.HeaderCarrier(r.Header))
 
-		// 5. Create OTel root span
+		// 5. Create OTel root span (SpanKindServer → Sentry op: http.server)
 		tracer := otel.Tracer("app")
-		otelCtx, span := tracer.Start(ctx, c.Method()+" "+c.Path())
+		otelCtx, span := tracer.Start(ctx, c.Method()+" "+c.Path(),
+			trace.WithSpanKind(trace.SpanKindServer),
+		)
 		defer span.End()
 
 		// 6. Set user context on Fiber
@@ -107,7 +114,11 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 		}
 
 		// 10. Set user from auth middleware if available
-		if userID, ok := c.Locals("user").(string); ok && userID != "" {
+		if cfg.UserIDExtractor != nil {
+			if uid := cfg.UserIDExtractor(c); uid != "" {
+				hub.Scope().SetUser(sentry.User{ID: uid})
+			}
+		} else if userID, ok := c.Locals("user").(string); ok && userID != "" {
 			hub.Scope().SetUser(sentry.User{ID: userID})
 		} else if userID, ok := c.Locals("user").(fmt.Stringer); ok {
 			hub.Scope().SetUser(sentry.User{ID: userID.String()})
@@ -118,6 +129,7 @@ func NewFiberMiddleware(config ...FiberAPMConfig) fiber.Handler {
 }
 
 // convertFiberRequest builds an *http.Request from a Fiber context.
+// The body is left out on purpose so Sentry's scope cannot buffer it.
 func convertFiberRequest(c *fiber.Ctx) *http.Request {
 	r := &http.Request{
 		Method: c.Method(),
@@ -135,10 +147,6 @@ func convertFiberRequest(c *fiber.Ctx) *http.Request {
 	c.Request().Header.VisitAll(func(key, value []byte) {
 		r.Header.Set(string(key), string(value))
 	})
-
-	if body := c.Body(); len(body) > 0 {
-		r.Body = io.NopCloser(bytes.NewReader(body))
-	}
 
 	return r
 }

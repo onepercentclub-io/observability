@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/TheZeroSlave/zapsentry v1.24.0
 	github.com/getsentry/sentry-go v0.46.2
+	github.com/getsentry/sentry-go/otel v0.46.2
 	github.com/getsentry/sentry-go/otel/otlp v0.46.2
 	github.com/gofiber/fiber/v2 v2.52.6
 	github.com/hibiken/asynq v0.25.1

@@ -18,6 +18,8 @@ github.com/frankban/quicktest v1.14.6 h1:7Xjx+VpznH+oBnejlPUj8oUpdxnVs4f8XU8WnHk
 github.com/frankban/quicktest v1.14.6/go.mod h1:4ptaffx2x8+WTWXmUCuVU6aPUX1/Mz7zb5vbUoiM6w0=
 github.com/getsentry/sentry-go v0.46.2 h1:1jhYwrKGa3sIpo/y5iDNXS5wDoT7I1KNzMHrnK6ojns=
 github.com/getsentry/sentry-go v0.46.2/go.mod h1:evVbw2qotNUdYG8KxXbAdjOQWWvWIwKxpjdZZIvcIPw=
+github.com/getsentry/sentry-go/otel v0.46.2 h1:HRrTS2neFXRPzGFDV4T6qqjnSeKsaBeCfBn0nbRPHmk=
+github.com/getsentry/sentry-go/otel v0.46.2/go.mod h1:S5zULL1K9SLjY/l3/0v8IRZ9rBUQFS8l50nWLl/TS5E=
 github.com/getsentry/sentry-go/otel/otlp v0.46.2 h1:hcI8gThICeWXhZ30zE0NbFH8ruUcwCx6mR4NwvRtk64=
 github.com/getsentry/sentry-go/otel/otlp v0.46.2/go.mod h1:0dK3brWRyY/Mc5k3H/FobepVgvQ0+hfYAbdwuretB/c=
 github.com/go-errors/errors v1.4.2 h1:J6MZopCL4uSllY1OfXM374weqZFFItUbrImctkmUxIA=
